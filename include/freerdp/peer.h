@@ -243,6 +243,7 @@ extern "C"
 		 * @since version 3.35.0
 		 */
 		WINPR_ATTR_NODISCARD ALIGN64 psPeerContextConfigure ContextConfigure;
+	    ALIGN64 int source_port;
 	};
 
 	FREERDP_API void freerdp_peer_context_free(freerdp_peer* client);
