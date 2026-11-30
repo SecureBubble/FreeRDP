@@ -72,6 +72,7 @@ jobs:
           restore-keys: rerere-
 
       - name: Rebase onto upstream/master
+        id: rebase
         run: |
           git config user.name "freerdp-rebase-bot"
           git config user.email "contact@bubble.cloud"
@@ -92,6 +93,7 @@ jobs:
           Resolve locally with rerere enabled, push \`$BRANCH\`, and the next run picks the resolution up.
           EOF
           )"
+              echo "reported=1" >> "$GITHUB_OUTPUT"
               exit 1
             fi
             # rerere resolved every conflict in this commit
@@ -139,7 +141,7 @@ jobs:
           )"
 
       - name: Report failure
-        if: failure()
+        if: failure() && steps.rebase.outputs.reported != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
