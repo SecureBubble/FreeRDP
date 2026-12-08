@@ -51,6 +51,21 @@ jobs:
       TAG: ${{ needs.detect.outputs.tag }}
       BRANCH: auto-rebase/${{ needs.detect.outputs.tag }}
     steps:
+      # Opens an issue unless one with the same title is still open, so a
+      # release that keeps failing is reported once, not every 6 hours.
+      - name: Issue helper
+        run: |
+          cat > "$RUNNER_TEMP/open-issue.sh" <<'EOF'
+          open_issue() {
+            if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$1\" in:title" \
+                --json title --jq '.[].title' | grep -qxF -- "$1"; then
+              echo "Issue already open: $1"
+              return 0
+            fi
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$1" --body "$2"
+          }
+          EOF
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -78,11 +93,12 @@ jobs:
           git config user.email "contact@bubble.cloud"
           git config rerere.enabled true
           git config rerere.autoupdate true
+          . "$RUNNER_TEMP/open-issue.sh"
           git switch -c "$BRANCH"
           git rebase --onto "$NEW_BASE" "$OLD_BASE" && exit 0
           for _ in $(seq 100); do
             if git diff --name-only --diff-filter=U | grep -q .; then
-              gh issue create --repo "$GITHUB_REPOSITORY" --title "Auto-rebase for $TAG: conflicts" --body "$(cat <<EOF
+              open_issue "Auto-rebase for $TAG: conflicts" "$(cat <<EOF
           Rebasing \`$STACK\` onto upstream/master \`${NEW_BASE:0:9}\` (release $TAG) stopped at:
 
           $(git log -1 --oneline REBASE_HEAD)
@@ -90,7 +106,7 @@ jobs:
           Conflicting files:
           $(git diff --name-only --diff-filter=U | sed 's/^/- /')
 
-          Resolve locally with rerere enabled, push \`$BRANCH\`, and the next run picks the resolution up.
+          Resolve locally, build and run ctest, then push \`$BRANCH\`. Pushing it marks the release as handled, so CI does not build it.
           EOF
           )"
               echo "reported=1" >> "$GITHUB_OUTPUT"
@@ -127,9 +143,10 @@ jobs:
 
       - name: Publish branch and review issue
         run: |
+          . "$RUNNER_TEMP/open-issue.sh"
           git push origin "$BRANCH"
           git range-diff "$OLD_BASE..origin/$STACK" "$NEW_BASE..HEAD" > range-diff.txt || true
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Auto-rebase for $TAG: ready for review" --body "$(cat <<EOF
+          open_issue "Auto-rebase for $TAG: ready for review" "$(cat <<EOF
           \`$STACK\` rebased onto upstream/master \`${NEW_BASE:0:9}\` (release $TAG); build and ctest passed.
 
           Branch: \`$BRANCH\`. Promote by hand once reviewed.
@@ -145,5 +162,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Auto-rebase for $TAG failed" \
-            --body "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          . "$RUNNER_TEMP/open-issue.sh"
+          open_issue "Auto-rebase for $TAG failed" \
+            "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
